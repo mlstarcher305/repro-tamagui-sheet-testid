@@ -1,51 +1,67 @@
-# Repro: Tamagui `Button` `testID` inside a modal `Sheet` does not surface as `accessibilityIdentifier` on iOS
+# Investigation: does a Tamagui `Button`'s `testID` surface as an iOS `accessibilityIdentifier` inside a modal `Sheet`?
 
-Minimal reproduction for a Tamagui (`2.0.0-rc.0`) bug on iOS (React Native,
-Expo SDK 56): a `<Button testID="…">` rendered inside a modal `<Sheet>`'s
-`Sheet.Frame` does **not** expose its `testID` as an XCUITest
-`accessibilityIdentifier`. The identical Button rendered outside the Sheet
-exposes its `testID` fine.
+**Result: YES — it does. The reported "testID is lost inside a Sheet portal"
+behavior could NOT be reproduced** on Expo SDK 56 / `tamagui@2.0.0-rc.0` /
+iOS 26.5.
 
-This breaks every XCUITest-based E2E framework (Maestro, Appium, Detox) for
-buttons inside sheets — they can only be targeted by visible label text.
-
-## Setup
-
-```sh
-npm install
-npx expo run:ios
-```
+This repo started as a minimal reproduction of a suspected Tamagui bug: a
+`<Button testID="…">` inside a modal `<Sheet>` was believed not to expose its
+`testID` as an XCUITest `accessibilityIdentifier` on iOS (so Maestro/Appium/
+Detox couldn't target it by id). Building the minimal case disproved it.
 
 ## What the app renders
 
-[`App.tsx`](App.tsx):
+[`App.tsx`](App.tsx) puts three buttons on screen, each with a distinct
+`testID`:
 
-- `<Button testID="button-outside-sheet">` as regular screen content
-- a modal `<Sheet>` containing `<Button testID="button-inside-sheet">` in its
-  `Sheet.Frame`
+- `button-outside-sheet` — plain `Button`, regular screen content
+- `button-inside-sheet-plain` — plain `Button`, inside the Sheet's `Frame`
+- `button-inside-sheet-wrapped` — a `forwardRef(styled(Button))` inside the
+  Sheet (the shape of a typical app button wrapper, e.g. Kippy's `KButton`)
 
 ## Steps
 
-1. Launch the app on an iOS simulator.
-2. Dump the XCUITest hierarchy (e.g. `maestro hierarchy`, or
-   `XCUIApplication().debugDescription`) → `button-outside-sheet` is present
-   as an accessibility identifier.
-3. Tap "Open sheet", dump the hierarchy again.
+```sh
+npm install
+npx expo run:ios --configuration Release
+maestro test verify.yaml
+```
 
-## Expected
+## Result
 
-`button-inside-sheet` appears as an accessibility identifier on the sheet's
-button.
+All three buttons expose their `testID` as an iOS `accessibilityIdentifier`.
+The `maestro test verify.yaml` flow passes every assertion, and the full
+`maestro hierarchy` dump ([`accessibility-hierarchy.json`](accessibility-hierarchy.json))
+contains all three identifiers:
 
-## Actual
+```jsonc
+[
+  { "resource-id": "button-outside-sheet",        "accessibilityText": "Open sheet" },
+  { "resource-id": "button-inside-sheet-plain",   "accessibilityText": "Inside sheet (plain Button)" },
+  { "resource-id": "button-inside-sheet-wrapped", "accessibilityText": "Inside sheet (wrapped Button)" }
+]
+```
 
-The button's visible label text ("Inside sheet") is in the tree, but no
-element carries the `button-inside-sheet` identifier — the `testID` is lost
-somewhere in the Sheet's portal/modal hosting path.
+So neither being inside a Sheet portal nor being wrapped in
+`forwardRef(styled(Button))` strips the `testID`. If a real app still can't
+target an in-sheet button by id, the cause is more specific than "Tamagui Sheet
+hides testIDs" — likely candidates: a `disabled`/`loading` button state, an
+`id` vs `testID` prop mismatch, or additional wrapper layers — and should be
+isolated against this working baseline.
+
+### Two setup details (not part of the investigation)
+
+So the minimal app actually runs:
+
+- **`overrides` in `package.json`** pin `react`/`react-dom` to `19.2.3` and
+  `@tamagui/web`/`@tamagui/core` to `2.0.0-rc.0`. Without this, `npm install`
+  nests a second `react` (tamagui's rc subpackages float to a newer 19.2.x) and
+  fragments `@tamagui/web` into dozens of copies, so `createTamagui` and
+  `useTheme` end up in different module instances → a `Missing theme` crash.
+- **`react-native-safe-area-context`** is a required peer of `@tamagui/sheet`.
 
 ## Environment
 
-- `tamagui@2.0.0-rc.0`, `@tamagui/config@2.0.0-rc.0` (config v3)
-- Expo SDK 56 (`expo@56.0.11`), React Native 0.85.3, React 19
-- iOS 26.5 simulator (iPhone 17), Xcode 26.5 — also reproduced on iOS 26.1
-- New Architecture (SDK 56 default)
+- `tamagui@2.0.0-rc.0`, `@tamagui/config@2.0.0-rc.0` (v4 `defaultConfig`)
+- Expo SDK 56 (`expo@56.0.11`), React Native 0.85.3, React 19.2.3, New Architecture
+- iPhone 17 simulator, iOS 26.5, Xcode 26.5 (Release build)

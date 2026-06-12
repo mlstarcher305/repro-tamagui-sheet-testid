@@ -1,0 +1,18 @@
+# Investigation: does a Tamagui Button's testID surface as an iOS
+# accessibilityIdentifier inside a modal Sheet portal?
+#
+# Result on Expo SDK 56 / tamagui 2.0.0-rc.0 / iOS 26.5: YES, for both a plain
+# Button and a forwardRef(styled(Button)) wrapper. All three assertions pass.
+appId: com.mlee305.repro-tamagui-sheet-testid
+---
+- launchApp
+- assertVisible:
+    id: "button-outside-sheet"
+- tapOn:
+    id: "button-outside-sheet"
+- assertVisible: "Inside sheet (plain Button)"
+# Both in-sheet buttons ARE findable by their testID (accessibilityIdentifier):
+- assertVisible:
+    id: "button-inside-sheet-plain"
+- assertVisible:
+    id: "button-inside-sheet-wrapped"
